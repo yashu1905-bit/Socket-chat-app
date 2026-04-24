@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Socket Chat</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+
+<style>
+*, *::before, *::after {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+:root {
+    --bg: #0a0a0a;
+    --surface: #111111;
+    --surface2: #181818;
+    --border: #252525;
+    --accent: #4fc3f7;
+    --accent2: #81c784;
+    --text: #e8e8e8;
+    --text-dim: #666;
+    --bubble-own: #1a2e3d;
+    --bubble-other: #1a1a1a;
+    --header-h: 60px;
+    --input-h: 64px;
+}
+
+body {
+    background: var(--bg);
+    font-family: 'IBM Plex Mono', monospace;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    padding: 20px;
+}
+
+/* Scanline overlay */
+body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(255,255,255,0.012) 2px,
+        rgba(255,255,255,0.012) 4px
+    );
+    pointer-events: none;
+    z-index: 999;
+}
+
+.chat-container {
+    width: 420px;
+    height: 640px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 0 0 1px #1f1f1f, 0 24px 60px rgba(0,0,0,0.7), 0 0 40px rgba(79,195,247,0.04);
+    position: relative;
+}
+
+/* Top glow line */
+.chat-container::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    opacity: 0.6;
+}
+
+/* ---- HEADER ---- */
+.chat-header {
+    height: var(--header-h);
+    background: var(--surface2);
+    border-bottom: 1px solid var(--border);
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+}
+
+.header-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent2);
+    box-shadow: 0 0 6px var(--accent2);
+    animation: pulse 2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+}
+
+.header-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.online-badge {
+    font-size: 11px;
+    color: var(--text-dim);
+    letter-spacing: 0.03em;
+}
+
+#onlineCount {
+    color: var(--accent2);
+    font-weight: 600;
+}
+
+/* ---- MESSAGES ---- */
+.chat-box {
+    flex: 1;
+    padding: 16px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    scroll-behavior: smooth;
+}
+
+.chat-box::-webkit-scrollbar { width: 4px; }
+.chat-box::-webkit-scrollbar-track { background: transparent; }
+.chat-box::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+/* System messages */
+.system-msg {
+    text-align: center;
+    font-size: 11px;
+    color: var(--text-dim);
+    padding: 6px 0;
+    letter-spacing: 0.05em;
+}
+
+.system-msg span {
+    color: var(--accent);
+}
+
+/* Message rows */
+.msg-row {
+    display: flex;
+    flex-direction: column;
+    max-width: 78%;
+    animation: msgIn 0.18s ease-out;
+}
+
+@keyframes msgIn {
+    from { opacity: 0; transform: translateY(6px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+
+.msg-row.own { align-self: flex-end; align-items: flex-end; }
+.msg-row.other { align-self: flex-start; align-items: flex-start; }
+
+.msg-meta {
+    font-size: 10px;
+    color: var(--text-dim);
+    margin-bottom: 3px;
+    letter-spacing: 0.04em;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.msg-meta .sender { font-weight: 600; }
+
+.bubble {
+    padding: 9px 13px;
+    border-radius: 3px;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--text);
+    position: relative;
+    word-break: break-word;
+}
+
+.msg-row.own .bubble {
+    background: var(--bubble-own);
+    border: 1px solid rgba(79,195,247,0.2);
+    border-bottom-right-radius: 1px;
+}
+
+.msg-row.other .bubble {
+    background: var(--bubble-other);
+    border: 1px solid var(--border);
+    border-bottom-left-radius: 1px;
+}
+
+/* ---- TYPING INDICATOR ---- */
+.typing-bar {
+    min-height: 28px;
+    padding: 0 16px 6px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.typing-text {
+    font-size: 11px;
+    color: var(--text-dim);
+    letter-spacing: 0.04em;
+    display: none;
+}
+
+.typing-text.visible { display: block; }
+
+.dots {
+    display: none;
+    gap: 3px;
+    align-items: center;
+}
+
+.dots.visible { display: flex; }
+
+.dot {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--accent);
+    animation: dotBounce 1.2s ease-in-out infinite;
+}
+
+.dot:nth-child(2) { animation-delay: 0.2s; }
+.dot:nth-child(3) { animation-delay: 0.4s; }
+
+@keyframes dotBounce {
+    0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
+    30% { transform: translateY(-4px); opacity: 1; }
+}
+
+/* ---- INPUT AREA ---- */
+.chat-input {
+    height: var(--input-h);
+    display: flex;
+    align-items: center;
+    padding: 10px 12px;
+    background: var(--surface2);
+    border-top: 1px solid var(--border);
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.chat-input input {
+    flex: 1;
+    padding: 9px 12px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+    border-radius: 3px;
+    font-size: 13px;
+    font-family: 'IBM Plex Mono', monospace;
+    outline: none;
+    transition: border-color 0.15s;
+    caret-color: var(--accent);
+}
+
+.chat-input input:focus {
+    border-color: rgba(79,195,247,0.4);
+    box-shadow: 0 0 0 3px rgba(79,195,247,0.06);
+}
+
+.chat-input input::placeholder { color: var(--text-dim); }
+
+.send-btn {
+    width: 38px;
+    height: 38px;
+    border: 1px solid rgba(79,195,247,0.3);
+    background: rgba(79,195,247,0.08);
+    color: var(--accent);
+    border-radius: 3px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.15s, border-color 0.15s, transform 0.1s;
+    flex-shrink: 0;
+}
+
+.send-btn:hover {
+    background: rgba(79,195,247,0.18);
+    border-color: rgba(79,195,247,0.6);
+}
+
+.send-btn:active { transform: scale(0.93); }
+
+.send-btn svg { pointer-events: none; }
+</style>
+</head>
+
+<body>
+<div class="chat-container">
+
+    <div class="chat-header">
+        <div class="header-left">
+            <div class="status-dot"></div>
+            <span class="header-title">Socket Chat</span>
+        </div>
+        <div class="online-badge"><span id="onlineCount">0</span> online</div>
+    </div>
+
+    <div class="chat-box" id="chatBox"></div>
+
+    <div class="typing-bar">
+        <div class="dots" id="typingDots">
+            <div class="dot"></div>
+            <div class="dot"></div>
+            <div class="dot"></div>
+        </div>
+        <span class="typing-text" id="typingText"></span>
+    </div>
+
+    <div class="chat-input">
+        <input type="text" id="msgInput" placeholder="Type a message..." autocomplete="off">
+        <button class="send-btn" id="sendBtn" title="Send">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="22" y1="2" x2="11" y2="13"></line>
+                <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+            </svg>
+        </button>
+    </div>
+
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+    const socket = io();
+
+    const chatBox = document.getElementById('chatBox');
+    const msgInput = document.getElementById('msgInput');
+    const sendBtn = document.getElementById('sendBtn');
+    const typingDots = document.getElementById('typingDots');
+    const typingText = document.getElementById('typingText');
+    const onlineCount = document.getElementById('onlineCount');
+
+    let myId = null;
+    let typingTimeout = null;
+    let typingUsers = {};
+
+    // ---- Socket events ----
+
+    socket.on('connect', () => { myId = socket.id; });
+
+    socket.on('chat-message', ({ user, message, time }) => {
+        const isOwn = user.id === myId;
+        appendMessage(user, message, time, isOwn);
+    });
+
+    socket.on('typing', ({ user, isTyping }) => {
+        if (user.id === myId) return;
+        if (isTyping) {
+            typingUsers[user.id] = user.name;
+        } else {
+            delete typingUsers[user.id];
+        }
+        updateTypingUI();
+    });
+
+    socket.on('user-joined', ({ user, onlineCount: count }) => {
+        onlineCount.textContent = count;
+        if (user.id !== myId) {
+            appendSystem(`${user.name} joined the chat`);
+        }
+    });
+
+    socket.on('user-left', ({ user, onlineCount: count }) => {
+        onlineCount.textContent = count;
+        if (user) appendSystem(`${user.name} left the chat`);
+        // clean up typing
+        if (user) delete typingUsers[user.id];
+        updateTypingUI();
+    });
+
+    // ---- Send message ----
+
+    function sendMessage() {
+        const msg = msgInput.value.trim();
+        if (!msg) return;
+        socket.emit('chat-message', msg);
+        socket.emit('typing', false);
+        clearTimeout(typingTimeout);
+        msgInput.value = '';
+        msgInput.focus();
+    }
+
+    sendBtn.addEventListener('click', sendMessage);
+
+    msgInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            sendMessage();
+        }
+    });
+
+    // ---- Typing detection ----
+
+    msgInput.addEventListener('input', () => {
+        socket.emit('typing', true);
+        clearTimeout(typingTimeout);
+        typingTimeout = setTimeout(() => {
+            socket.emit('typing', false);
+        }, 1800);
+    });
+
+    // ---- DOM helpers ----
+
+    function appendMessage(user, message, time, isOwn) {
+        const row = document.createElement('div');
+        row.className = `msg-row ${isOwn ? 'own' : 'other'}`;
+
+        const meta = document.createElement('div');
+        meta.className = 'msg-meta';
+
+        const sender = document.createElement('span');
+        sender.className = 'sender';
+        sender.textContent = isOwn ? 'You' : user.name;
+        sender.style.color = user.color;
+
+        const ts = document.createElement('span');
+        ts.textContent = time;
+
+        meta.appendChild(sender);
+        meta.appendChild(ts);
+
+        const bubble = document.createElement('div');
+        bubble.className = 'bubble';
+        bubble.textContent = message;
+
+        row.appendChild(meta);
+        row.appendChild(bubble);
+        chatBox.appendChild(row);
+        chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    function appendSystem(text) {
+        const el = document.createElement('div');
+        el.className = 'system-msg';
+        el.innerHTML = `<span>${text}</span>`;
+        chatBox.appendChild(el);
+        chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    function updateTypingUI() {
+        const names = Object.values(typingUsers);
+        if (names.length === 0) {
+            typingDots.classList.remove('visible');
+            typingText.classList.remove('visible');
+            typingText.textContent = '';
+        } else {
+            typingDots.classList.add('visible');
+            typingText.classList.add('visible');
+            if (names.length === 1) {
+                typingText.textContent = `${names[0]} is typing...`;
+            } else if (names.length === 2) {
+                typingText.textContent = `${names[0]} and ${names[1]} are typing...`;
+            } else {
+                typingText.textContent = `${names.length} people are typing...`;
+            }
+        }
+    }
+</script>
+</body>
+</html>
